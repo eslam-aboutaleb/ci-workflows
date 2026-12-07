@@ -36,6 +36,13 @@ concurrency:
   cancel-in-progress: ${{ github.ref != format('refs/heads/{0}', github.event.repository.default_branch) }}
 
 jobs:
+  author-check:
+    name: Commit author identity
+    permissions:
+      contents: read
+      pull-requests: read
+    uses: ./.github/workflows/author-check.yml
+
   commit-messages:
     name: Commit message format
     permissions:
@@ -547,7 +554,7 @@ jobs:
   quality-gate:
     name: Quality gate
     if: always()
-    needs: [commit-messages, discover, python, node, playwright, docker, compose, terraform, project-checks, integration, ai-evaluations, workflow-lint, security]
+    needs: [author-check, commit-messages, discover, python, node, playwright, docker, compose, terraform, project-checks, integration, ai-evaluations, workflow-lint, security]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -563,7 +570,7 @@ jobs:
           import json, os
           needs = json.loads(os.environ['NEEDS_JSON'])
           outputs = needs.get('discover', {}).get('outputs', {})
-          expected = {'commit-messages': True, 'discover': True}
+          expected = {'author-check': True, 'commit-messages': True, 'discover': True}
           for job, output in {'python': 'python-projects', 'node': 'node-projects', 'playwright': 'playwright-projects', 'docker': 'dockerfiles', 'compose': 'compose-projects', 'terraform': 'terraform-projects', 'project-checks': 'project-checks', 'integration': 'integration-projects'}.items():
               expected[job] = bool(json.loads(outputs.get(output, '[]')))
           expected['ai-evaluations'] = bool(json.loads(outputs.get('ai-evaluation-projects', '[]'))) and os.environ['TRUSTED_AI_EVENT'] == 'true'
