@@ -7,6 +7,7 @@ from pathlib import Path
 import tempfile
 import unittest
 from unittest import mock
+from urllib.error import HTTPError
 from urllib.parse import urlsplit
 
 from scripts.maintenance.check_workflows import ROOT, load
@@ -52,7 +53,10 @@ class CommitMessageTests(unittest.TestCase):
         self.visited.append(url)
         if url not in self.responses:
             raise AssertionError(f"Unexpected API request: {url}")
-        return io.BytesIO(json.dumps(self.responses[url]).encode("utf-8"))
+        body = self.responses[url]
+        if isinstance(body, dict) and "__status__" in body:
+            raise HTTPError(url, body["__status__"], "error", {}, io.BytesIO(b"{}"))
+        return io.BytesIO(json.dumps(body).encode("utf-8"))
 
     def pr(self, messages):
         self.responses["pulls/19"] = {"commits": len(messages)}
@@ -134,6 +138,39 @@ class CommitMessageTests(unittest.TestCase):
         code, output = self.run_check(EVENT_NAME="push")
         self.assertNotEqual(code, 0)
         self.assertIn("250", output)
+
+    def test_rewritten_history_checks_the_new_tip(self):
+        # A push that replaces the history has no common ancestor with the previous
+        # tip, so the compare API answers 404. The check falls back to the new tip.
+        self.responses[f"compare/{self.before}...{self.after}?per_page=100&page=1"] = {
+            "__status__": 404,
+        }
+        self.responses[f"commits?sha={self.after}&per_page=100"] = [
+            self.commit("feat: rewritten tip", 1),
+        ]
+        code, output = self.run_check(EVENT_NAME="push")
+        self.assertEqual(code, 0)
+        self.assertIn("no common ancestor", output)
+
+    def test_rewritten_history_still_rejects_a_bad_subject(self):
+        self.responses[f"compare/{self.before}...{self.after}?per_page=100&page=1"] = {
+            "__status__": 404,
+        }
+        self.responses[f"commits?sha={self.after}&per_page=100"] = [
+            self.commit("feat: rewritten tip", 1),
+            self.commit("update everything", 2),
+        ]
+        code, output = self.run_check(EVENT_NAME="push")
+        self.assertNotEqual(code, 0)
+        self.assertIn("update everything", output)
+
+    def test_other_compare_errors_still_fail_closed(self):
+        self.responses[f"compare/{self.before}...{self.after}?per_page=100&page=1"] = {
+            "__status__": 500,
+        }
+        code, output = self.run_check(EVENT_NAME="push")
+        self.assertNotEqual(code, 0)
+        self.assertIn("500", output)
 
     def test_initial_push_checks_event_payload(self):
         with tempfile.TemporaryDirectory() as directory:
