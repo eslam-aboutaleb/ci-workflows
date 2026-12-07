@@ -31,6 +31,7 @@ jobs:
           import os
           import re
           from pathlib import Path
+          from urllib.error import HTTPError
           from urllib.request import Request, urlopen
 
           SUBJECT = re.compile(
@@ -71,6 +72,28 @@ jobs:
               require(len(commits) == total, 'Pull request commit listing is incomplete')
               return commits
 
+          def payload_commits():
+              event = json.loads(Path(os.environ['GITHUB_EVENT_PATH']).read_text())
+              entries = event.get('commits')
+              require(isinstance(entries, list) and type(event.get('size')) is int
+                      and len(entries) == event['size'],
+                      'Initial push commit payload is incomplete; cannot enforce the policy')
+              return [
+                  {'sha': entry['id'], 'commit': {'message': entry['message']}, 'parents': []}
+                  for entry in entries
+              ]
+
+          def rewritten_tip_commits(after):
+              # A rewritten history shares no ancestor with the previous tip, so the
+              # compare API answers 404 and the push payload is capped at 20 entries.
+              # Validate the newest page of the new tip instead, and say so loudly.
+              print('::warning::Push replaced history with no common ancestor; '
+                    'checking the newest 100 commits of the new tip')
+              newest = api(f'commits?sha={after}&per_page=100')
+              require(isinstance(newest, list) and bool(newest),
+                      'Could not list commits on the rewritten tip; cannot enforce the policy')
+              return newest
+
           def pushed_commits():
               before = os.environ['PUSH_BEFORE'].lower()
               after = os.environ['PUSH_AFTER'].lower()
@@ -78,18 +101,15 @@ jobs:
                       'Missing or invalid push range SHA')
               if before == '0' * 40:
                   # A repository's first push has no parent for the compare API.
-                  event = json.loads(Path(os.environ['GITHUB_EVENT_PATH']).read_text())
-                  entries = event.get('commits')
-                  require(isinstance(entries, list) and type(event.get('size')) is int
-                          and len(entries) == event['size'],
-                          'Initial push commit payload is incomplete; cannot enforce the policy')
-                  return [
-                      {'sha': entry['id'], 'commit': {'message': entry['message']}, 'parents': []}
-                      for entry in entries
-                  ]
+                  return payload_commits()
 
               path = f'compare/{before}...{after}?per_page=100&page=1'
-              first = api(path)
+              try:
+                  first = api(path)
+              except HTTPError as error:
+                  require(error.code == 404,
+                          f'Push comparison failed with HTTP {error.code}')
+                  return rewritten_tip_commits(after)
               total = first.get('total_commits')
               # Fail closed rather than silently approve a truncated comparison.
               require(type(total) is int and 0 <= total <= 250,
