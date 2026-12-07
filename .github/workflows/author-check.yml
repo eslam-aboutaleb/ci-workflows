@@ -26,7 +26,7 @@ jobs:
       contents: read
       pull-requests: read
     steps:
-      - name: Reject AI-agent and blocked identities on every new commit
+      - name: Require owner attribution on every new commit
         env:
           GH_TOKEN: ${{ github.token }}
           GH_API_URL: ${{ github.api_url }}
@@ -156,13 +156,25 @@ jobs:
                   name = EMAIL.sub('', trailer).strip()
                   yield 'Co-authored-by', name, email
 
-          def problem(name, email):
+          OWNER_NAMES = {'eslam ehab', 'eslam aboutaleb', 'eslam-aboutaleb', 'eslam'}
+          OWNER_EMAILS = {
+              '20690446+eslam-aboutaleb@users.noreply.github.com',
+              'eslam-aboutaleb@users.noreply.github.com',
+          }
+
+          def problem(name, email, role):
               if email.strip().lower() and hashlib.sha256(email.strip().lower().encode()).hexdigest() in hashes:
                   return 'a blocked personal email address'
               for pattern, regex in patterns:
                   if regex.search(name) or regex.search(email) or regex.search(f'{name} <{email}>'):
                       return f'blocked pattern {pattern}'
-              return None
+              if name.casefold() in OWNER_NAMES and email.casefold() in OWNER_EMAILS:
+                  return None
+              # GitHub creates merge/web commits with this committer. It must
+              # never be accepted as the author or as a co-author.
+              if role == 'committer' and (name, email) == ('GitHub', 'noreply@github.com'):
+                  return None
+              return 'an identity outside the repository owner allowlist'
 
           event = os.environ['EVENT_NAME']
           if event == 'pull_request':
@@ -176,16 +188,16 @@ jobs:
           failures = []
           for item in commits:
               for role, name, email in identities(item):
-                  reason = problem(name, email)
+                  reason = problem(name, email, role)
                   if reason:
                       sha = item['sha'][:12]
                       shown = name.replace('%', '%25').replace('\r', '%0D').replace('\n', '%0A')
                       failures.append(sha)
                       print(f"::error::{sha}: {role} '{shown}' matches {reason}")
           if failures:
-              print('Commits must be authored by a real contributor identity.')
+              print('Commit authors and co-authors must use Eslam Ehab and the owner GitHub noreply address.')
               print('Fix: set git user.name/user.email (use the GitHub noreply address),')
               print('then rewrite the offending commits and remove Co-authored-by trailers for AI agents.')
               raise SystemExit(1)
-          print(f'Validated {len(commits)} commits ({event}); no blocked identities')
+          print(f'Validated {len(commits)} commits ({event}); owner attribution enforced')
           PY

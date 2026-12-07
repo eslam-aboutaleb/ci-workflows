@@ -277,6 +277,7 @@ class QualityGateTests(unittest.TestCase):
         needs['discover'] = {'result': 'success', 'outputs': outputs or {}}
         needs['security'] = {'result': 'success'}
         needs['commit-messages'] = {'result': 'success'}
+        needs['author-check'] = {'result': 'success'}
         needs.update(overrides or {})
         with tempfile.TemporaryDirectory() as directory:
             result = subprocess.run([sys.executable, '-c', GATE], env={**os.environ, 'NEEDS_JSON': json.dumps(needs), 'GITHUB_STEP_SUMMARY': str(Path(directory) / 'summary'), 'EVENT_NAME': event, 'TRUSTED_AI_EVENT': str(trusted).lower()}, capture_output=True, text=True)
@@ -291,6 +292,12 @@ class QualityGateTests(unittest.TestCase):
                 self.assertNotEqual(self.gate({'commit-messages': {'result': 'skipped'}}, event=event), 0)
                 self.assertNotEqual(self.gate({'commit-messages': {'result': 'failure'}}, event=event), 0)
         self.assertEqual(self.gate(event='merge_group'), 0)
+
+    def test_author_identity_is_always_required(self):
+        for event in ('pull_request', 'push', 'merge_group', 'workflow_dispatch'):
+            for result in ('skipped', 'failure', 'cancelled'):
+                with self.subTest(event=event, result=result):
+                    self.assertNotEqual(self.gate({'author-check': {'result': result}}, event=event), 0)
 
     def test_selected_check_cannot_skip(self):
         self.assertNotEqual(self.gate(outputs={'python-projects': '[{"project_dir":"backend"}]'}), 0)

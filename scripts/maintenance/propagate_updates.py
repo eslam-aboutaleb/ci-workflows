@@ -201,9 +201,9 @@ def propagate_to_repo(repo: str, target_sha: str, *, dry_run: bool = False) -> d
             }
 
         _run(['git', 'checkout', '-b', branch_name], cwd=clone_dir)
-        _run(['git', 'config', 'user.name', 'github-actions[bot]'], cwd=clone_dir)
+        _run(['git', 'config', 'user.name', 'Eslam Ehab'], cwd=clone_dir)
         _run(
-            ['git', 'config', 'user.email', '41898282+github-actions[bot]@users.noreply.github.com'],
+            ['git', 'config', 'user.email', '20690446+eslam-aboutaleb@users.noreply.github.com'],
             cwd=clone_dir,
         )
         _run(['git', 'add', '.github/workflows'], cwd=clone_dir)

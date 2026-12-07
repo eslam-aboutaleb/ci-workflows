@@ -163,7 +163,7 @@ Every shared workflow is callable individually through `workflow_call`. Callers 
 | --- | --- | --- |
 | [ci.yml](.github/workflows/ci.yml) | None | Discovery, selected checks, summaries, stable final gate, commit-message check |
 | [commit-messages.yml](.github/workflows/commit-messages.yml) | None | Check semantic subjects on PR commits and direct pushes; skip unrelated event types |
-| [author-check.yml](.github/workflows/author-check.yml) | None | Fail PRs and pushes whose commit author, committer or Co-authored-by trailer matches an AI-agent identity or a hashed blocked email; optional `extra-patterns` |
+| [author-check.yml](.github/workflows/author-check.yml) | None | Require owner author/co-author attribution; reject all coding-agent and other identities; GitHub merge committer exception only |
 | [python.yml](.github/workflows/python.yml) | `project-dir`, `manager` (`uv`/`pip`) | Ruff lint/format, pytest on each Python/OS combination, optional coverage threshold and distributions; JUnit/coverage artifacts |
 | [node.yml](.github/workflows/node.yml) | `project-dir`, `manager` (`npm`/`pnpm`/`bun`) | Frozen install, dependency audit, mandatory lint/typecheck/test/build; optional OS and shard matrices; available test/coverage artifacts |
 | [browser.yml](.github/workflows/browser.yml) | `project-dir`, `manager` | Locked Playwright install, browser or visual script, shards, available reports/traces/screenshots |
@@ -393,7 +393,7 @@ mergeability. Resolve conflicts and push the resolution to resume PR checks.
 
 ### Commit author identity check
 
-`author-check.yml` rejects any new commit whose author or committer name/email, or any `Co-authored-by` trailer, matches a built-in list of AI-agent identities (Claude/Anthropic, Codex/OpenAI, Instinct, KiloCode, Copilot, Cursor, Aider, Gemini CLI, Devin, Windsurf and similar) or an email whose SHA-256 is listed in `blocked-email-sha256`. The default hashes cover the owner's personal addresses without publishing them. Real contributors, `dependabot[bot]`, `github-actions[bot]` and GitHub's web-flow committer pass. Add repository-specific patterns with `extra-patterns` (one case-insensitive regex per line).
+`author-check.yml` requires authors and co-authors to use the repository owner's identity: Eslam Ehab (also Eslam Aboutaleb, Eslam, or eslam-aboutaleb), with `20690446+eslam-aboutaleb@users.noreply.github.com` or `eslam-aboutaleb@users.noreply.github.com`. Every other identity is rejected, including generic Assistant/noreply accounts, unknown agents, Copilot, Cursor, Codex, Claude, KiloCode, Instinct, Dependabot and GitHub Actions. GitHub's exact `GitHub <noreply@github.com>` identity is allowed **only as committer** for web merges. Existing blocked-email hashes and `extra-patterns` remain additional restrictions; they cannot expand the allowlist. The shared `ci.yml` includes this check in its required Quality gate. This validates metadata, not who operated the Git client: coding tools must commit using the owner's identity. GitHub Actions runs after a push, so require the check in branch rules to block PR merges; direct-push bypasses must stay disabled.
 
 ```yaml
   author-check:

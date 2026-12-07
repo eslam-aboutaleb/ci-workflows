@@ -31,7 +31,7 @@ class AuthorCheckTests(unittest.TestCase):
         }
 
     @staticmethod
-    def commit(index=1, author=("Real Person", "real@example.org"), committer=None, message="feat: x"):
+    def commit(index=1, author=("Eslam Ehab", "20690446+eslam-aboutaleb@users.noreply.github.com"), committer=None, message="feat: x"):
         committer = committer or author
         return {
             "sha": f"{index:040x}",
@@ -64,21 +64,45 @@ class AuthorCheckTests(unittest.TestCase):
                         code = error.code or 0
         return code, output.getvalue()
 
-    def test_real_people_and_bots_pass(self):
+    def test_owner_and_github_merge_committer_pass(self):
         self.pr([
             self.commit(1),
-            self.commit(2, author=("Claude Dupont", "claude.dupont@example.fr")),
-            self.commit(3, author=("Devin Smith", "devin@example.org")),
-            self.commit(4, author=("Gemini Rossi", "g.rossi@example.it")),
-            self.commit(5, author=("Eslam Ehab", "eslam-aboutaleb@users.noreply.github.com"),
+            self.commit(2, author=("Eslam Ehab", "eslam-aboutaleb@users.noreply.github.com"),
                         committer=("GitHub", "noreply@github.com")),
-            self.commit(6, author=("dependabot[bot]", "49699333+dependabot[bot]@users.noreply.github.com"),
-                        committer=("GitHub", "noreply@github.com")),
-            self.commit(7, author=("github-actions[bot]", "41898282+github-actions[bot]@users.noreply.github.com")),
-            self.commit(8, message="feat: y\n\nCo-authored-by: Real Person <real@example.org>"),
+            self.commit(3, message="feat: y\n\nCo-authored-by: Eslam Ehab <20690446+eslam-aboutaleb@users.noreply.github.com>"),
         ])
         code, output = self.run_check()
         self.assertEqual(code, 0, output)
+
+    def test_rejects_unknown_generic_and_spoofed_identities(self):
+        disallowed = [
+            ("Real Person", "real@example.org"),
+            ("Assistant", "assistant@users.noreply.github.com"),
+            ("noreply", "noreply@users.noreply.github.com"),
+            ("instinct-agent", "instinct-agent@users.noreply.github.com"),
+            ("Eslam Ehab", "agent@instinct.com"),
+            ("Instinct", "eslam-aboutaleb@users.noreply.github.com"),
+            ("Eslam Ehab", "eslam@users.noreply.github.com"),
+            ("dependabot[bot]", "49699333+dependabot[bot]@users.noreply.github.com"),
+            ("github-actions[bot]", "41898282+github-actions[bot]@users.noreply.github.com"),
+            ("", ""),
+        ]
+        owner = ("Eslam Ehab", "20690446+eslam-aboutaleb@users.noreply.github.com")
+        for identity in disallowed:
+            for role in ("author", "committer", "Co-authored-by"):
+                with self.subTest(identity=identity, role=role):
+                    self.pr([self.commit(
+                        author=identity if role == "author" else owner,
+                        committer=identity if role == "committer" else owner,
+                        message=f"feat: x\n\nCo-authored-by: {identity[0]} <{identity[1]}>" if role == "Co-authored-by" else "feat: x",
+                    )])
+                    self.assertNotEqual(self.run_check()[0], 0)
+
+    def test_github_identity_is_committer_only(self):
+        self.pr([self.commit(author=("GitHub", "noreply@github.com"))])
+        self.assertNotEqual(self.run_check()[0], 0)
+        self.pr([self.commit(message="feat: x\n\nCo-authored-by: GitHub <noreply@github.com>")])
+        self.assertNotEqual(self.run_check()[0], 0)
 
     def test_rejects_agent_authors_and_committers(self):
         agents = [
@@ -100,7 +124,7 @@ class AuthorCheckTests(unittest.TestCase):
         for agent in agents:
             for role in ("author", "committer"):
                 with self.subTest(agent=agent, role=role):
-                    real = ("Real Person", "real@example.org")
+                    real = ("Eslam Ehab", "20690446+eslam-aboutaleb@users.noreply.github.com")
                     commit = self.commit(1, author=agent if role == "author" else real,
                                          committer=agent if role == "committer" else real)
                     self.pr([commit])
@@ -134,9 +158,9 @@ class AuthorCheckTests(unittest.TestCase):
         self.assertEqual(len(default.split(",")), 2)
 
     def test_extra_patterns_are_configurable_and_invalid_ones_fail(self):
-        self.pr([self.commit(1, author=("Some Bot", "x@example.org"))])
+        self.pr([self.commit(1)])
         self.assertEqual(self.run_check()[0], 0)
-        self.assertNotEqual(self.run_check(EXTRA_PATTERNS="# comment\nsome bot")[0], 0)
+        self.assertNotEqual(self.run_check(EXTRA_PATTERNS="# comment\neslam ehab")[0], 0)
         self.assertNotEqual(self.run_check(EXTRA_PATTERNS="(")[0], 0)
 
     def test_checks_push_range_and_fails_closed_when_truncated(self):
